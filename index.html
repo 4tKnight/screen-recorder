@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Lesson Recorder</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23b91c1c'/></svg>" />
+    <script>
+      // Before the first paint. The button is in src/theme.ts.
+      document.documentElement.dataset.theme = localStorage.getItem('theme')
+        ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    </script>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-state="setup" data-page="record">
+    <header class="top">
+      <div class="bar">
+        <h1>Lesson Recorder</h1>
+        <nav aria-label="Pages">
+          <a href="#record" aria-current="page">Record</a>
+          <a href="#settings">Settings</a>
+        </nav>
+        <button id="theme" type="button">
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" /></svg>
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <p id="notice" class="notice" role="alert" hidden></p>
+
+      <section class="studio" aria-label="Recorder">
+        <div class="stage">
+          <video id="preview" autoplay muted playsinline></video>
+          <p id="stage-empty">Camera is off</p>
+          <div id="countdown" role="status" hidden></div>
+        </div>
+
+        <div class="panel">
+          <form id="setup">
+            <label>Lesson title
+              <input id="title" type="text" maxlength="100" placeholder="Untitled lesson" autocomplete="off" />
+            </label>
+            <label>Camera <select id="camera"></select></label>
+            <label>Microphone <select id="mic"></select></label>
+            <div class="meter" role="img" aria-label="Microphone level"><span></span></div>
+            <label class="check">
+              <input id="system-audio" type="checkbox" />
+              <span>Record computer sound
+                <small>Also tick “share audio” in the window that opens. A Chrome tab is the most reliable source.</small>
+              </span>
+            </label>
+            <p class="hint">Saves in <span id="summary-resolution">1080p</span><span id="summary-background"></span> to <span id="summary-folder">Downloads</span>. <a href="#settings">Change</a></p>
+            <button id="start" type="submit" class="primary">Choose screen and record</button>
+          </form>
+
+          <div id="live">
+            <p id="live-status" role="status">Recording</p>
+            <p id="timer">0:00</p>
+            <div class="meter" role="img" aria-label="Microphone level"><span></span></div>
+            <p id="sources"></p>
+            <div class="row">
+              <button id="stop" type="button" class="primary record">Stop and save</button>
+              <button id="pause" type="button">Pause</button>
+            </div>
+            <p class="hint">Switch to what you are teaching. Keep this tab open.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="settings" aria-label="Settings">
+        <div class="editor">
+          <div>
+            <canvas id="settings-canvas" role="img" aria-label="Preview of your webcam layout"></canvas>
+            <p class="hint preview-note">New recordings will look like this. You can still change each one afterwards.</p>
+          </div>
+          <div class="tools">
+            <fieldset>
+              <legend>Resolution</legend>
+              <select id="resolution" aria-label="Resolution" aria-describedby="resolution-hint"></select>
+              <p id="resolution-hint" class="hint"></p>
+            </fieldset>
+            <fieldset>
+              <legend>Show</legend>
+              <div class="row">
+                <button type="button" data-default-view="both">Screen and camera</button>
+                <button type="button" data-default-view="camera">Camera only</button>
+                <button type="button" data-default-view="screen">Screen only</button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Camera bubble</legend>
+              <div class="row">
+                <button type="button" data-shape="circle">Circle</button>
+                <button type="button" data-shape="square">Square</button>
+                <button type="button" data-shape="wide">Wide</button>
+              </div>
+              <label>Size <input data-size type="range" min="0.12" max="0.6" step="0.01" /></label>
+              <p class="hint">Drag it in the preview, or pick a corner:</p>
+              <div class="row">
+                <button type="button" data-corner="0,0" aria-label="Top left">↖</button>
+                <button type="button" data-corner="1,0" aria-label="Top right">↗</button>
+                <button type="button" data-corner="0,1" aria-label="Bottom left">↙</button>
+                <button type="button" data-corner="1,1" aria-label="Bottom right">↘</button>
+              </div>
+            </fieldset>
+            <div data-background-slot></div>
+            <fieldset>
+              <legend>Save MP4s to</legend>
+              <div class="folder">
+                <strong id="folder-name">Downloads</strong>
+                <button id="folder" type="button" class="link">Choose folder</button>
+              </div>
+            </fieldset>
+            <p class="hint">Changes are saved as you make them.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="library" aria-labelledby="library-title">
+        <h2 id="library-title">Recordings on this device</h2>
+        <ul id="list"></ul>
+        <p id="empty">Nothing recorded yet.</p>
+        <p id="space" class="hint"></p>
+      </section>
+    </main>
+
+    <dialog id="player" aria-labelledby="player-title">
+      <header>
+        <h2 id="player-title"></h2>
+        <button id="player-close" type="button">Close</button>
+      </header>
+      <p id="player-loading">Opening…</p>
+      <div id="editor" class="editor" hidden>
+        <div>
+          <canvas id="canvas" role="img" aria-label="Video preview"></canvas>
+          <div class="timeline" aria-hidden="true">
+            <div id="scenes"></div>
+            <div id="cut-start" class="cut"></div>
+            <div id="cut-end" class="cut end"></div>
+          </div>
+          <input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Position" />
+          <div class="row">
+            <button id="play" type="button">Play</button>
+            <span id="time"></span>
+            <button id="save-mp4" type="button" class="primary">Save MP4</button>
+          </div>
+        </div>
+
+        <div class="tools">
+          <fieldset data-needs-camera>
+            <legend>From this point, show</legend>
+            <div class="row">
+              <button type="button" data-view="both">Screen and camera</button>
+              <button type="button" data-view="camera">Camera only</button>
+              <button type="button" data-view="screen">Screen only</button>
+            </div>
+            <ul id="scene-list"></ul>
+          </fieldset>
+
+          <fieldset data-needs-camera>
+            <legend>Camera bubble</legend>
+            <div class="row">
+              <button type="button" data-shape="circle">Circle</button>
+              <button type="button" data-shape="square">Square</button>
+              <button type="button" data-shape="wide">Wide</button>
+            </div>
+            <label>Size <input data-size type="range" min="0.12" max="0.6" step="0.01" /></label>
+            <p class="hint">Drag it in the preview, or pick a corner:</p>
+            <div class="row">
+              <button type="button" data-corner="0,0" aria-label="Top left">↖</button>
+              <button type="button" data-corner="1,0" aria-label="Top right">↗</button>
+              <button type="button" data-corner="0,1" aria-label="Bottom left">↙</button>
+              <button type="button" data-corner="1,1" aria-label="Bottom right">↘</button>
+            </div>
+          </fieldset>
+
+          <div data-background-slot data-needs-camera></div>
+
+          <fieldset>
+            <legend>Trim</legend>
+            <div class="row">
+              <button id="trim-start" type="button">Start here</button>
+              <button id="trim-end" type="button">End here</button>
+              <button id="trim-reset" type="button">Reset</button>
+            </div>
+            <p id="trim-text" class="hint"></p>
+          </fieldset>
+
+          <p class="hint">Download originals:
+            <button id="original-screen" type="button" class="link">Screen</button>
+            <button id="original-camera" type="button" class="link" data-needs-camera>Camera</button>
+          </p>
+        </div>
+      </div>
+    </dialog>
+
+    <template id="background-template">
+      <fieldset>
+        <legend>Camera background</legend>
+        <div class="row">
+          <button type="button" data-kind="none">None</button>
+          <button type="button" data-kind="blur">Blur</button>
+          <button type="button" data-kind="color">Color</button>
+          <button type="button" data-kind="image">Image</button>
+        </div>
+        <label data-panel="blur">Blur strength <input data-blur type="range" min="0" max="1" step="0.05" /></label>
+        <div data-panel="color" class="row swatches">
+          <button type="button" data-color="#ffffff" style="--c: #ffffff" aria-label="White"></button>
+          <button type="button" data-color="#d9dedd" style="--c: #d9dedd" aria-label="Light gray"></button>
+          <button type="button" data-color="#23292b" style="--c: #23292b" aria-label="Charcoal"></button>
+          <button type="button" data-color="#2f5d62" style="--c: #2f5d62" aria-label="Teal"></button>
+          <button type="button" data-color="#27406b" style="--c: #27406b" aria-label="Navy"></button>
+          <button type="button" data-color="#c9a27a" style="--c: #c9a27a" aria-label="Sand"></button>
+          <input data-color-picker type="color" aria-label="Any color" title="Any color" />
+        </div>
+        <div data-panel="image" class="images">
+          <div data-gallery class="gallery"></div>
+          <label class="upload">Add images <input data-upload type="file" accept="image/*" multiple /></label>
+          <p data-image-problem class="hint" role="alert" hidden></p>
+        </div>
+        <label data-panel="blur color image">Edges
+          <select data-quality>
+            <option value="detailed">Detailed (cleaner, slower to save)</option>
+            <option value="fast">Fast (rougher)</option>
+          </select>
+          <small>Saving the MP4 takes longer with a background effect.</small>
+        </label>
+        <p data-background-status class="hint" role="status"></p>
+      </fieldset>
+    </template>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
