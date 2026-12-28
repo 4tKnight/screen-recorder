@@ -21,6 +21,7 @@ Always use that same address and browser: recordings and settings belong to them
   [Mediabunny](https://mediabunny.dev). It never overwrites a file it did not make itself.
 - `settings.ts` holds what new recordings start with. `bubble-controls.ts` is shared by the settings
   page and the editor.
+- `blur.ts` blurs in plain code, because Safari ignores the canvas's own blur without any error.
 - `cutout.ts` separates you from your room for background effects, with Google's MediaPipe. The engine
   and models are in `public/mediapipe` (Apache 2.0), so nothing is fetched from elsewhere. Effects are
   added when the MP4 is made: the original camera file always shows the real room.

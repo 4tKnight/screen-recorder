@@ -6,7 +6,7 @@
 //        npm test -- long    (export speed and drift, not in the default run)
 // Set RECORDER_URL to test a server that is already running.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -625,6 +625,10 @@ scenarios.long = async ({ page }) => {
   for (const n of ['l-s.webm', 'l-c.webm', 'l-screen.webm', 'l-camera.webm', 'long.mp4']) rmSync(f(n));
   return { exportSeconds: took, timesRealtime: secs / took, mb, firstBeep: b[0], lastBeep: b.at(-1), diff };
 };
+
+// Safari ignores ctx.filter without an error, which once left the room unblurred there.
+for (const f of readdirSync(new URL('../src/', import.meta.url)))
+  assert.ok(!/\.filter\s*=[^=>]/.test(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')), `${f} uses ctx.filter`);
 
 const wanted = process.argv.slice(2);
 const names = wanted.length ? wanted : Object.keys(scenarios).filter((n) => n !== 'long');
