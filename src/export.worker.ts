@@ -15,6 +15,9 @@ export interface SavedFile {
   name: string;
   size: number;
   lastModified: number;
+  /** Picture size. Missing on MP4s saved before it was kept. */
+  width?: number;
+  height?: number;
 }
 export interface ExportJob {
   screen: File;
@@ -308,7 +311,7 @@ async function run(job: ExportJob): Promise<SavedFile> {
     await writable.close();
     finished = true;
     const file = await handle.getFile();
-    return { name: target.name, size: file.size, lastModified: file.lastModified };
+    return { name: target.name, size: file.size, lastModified: file.lastModified, width, height };
   } finally {
     if (!finished) {
       if (output && output.state !== 'finalized') await output.cancel().catch(() => {});

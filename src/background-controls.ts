@@ -1,8 +1,13 @@
 import type { Background, Quality } from './compose';
 import { addImage, imageFile, listImages, removeImage } from './images';
+import { numberPoints, POINTS } from './points';
 
 const template = document.getElementById('background-template') as HTMLTemplateElement;
 for (const slot of document.querySelectorAll('[data-background-slot]')) slot.append(template.content.cloneNode(true));
+
+/** Blur is chosen as 1 to 10 and stored as 0 to 1. */
+const toPoint = (amount: number) => Math.round(amount * (POINTS - 1)) + 1;
+const toAmount = (point: number) => (point - 1) / (POINTS - 1);
 
 /** Camera background controls, shared by the editor and the settings page. */
 export function backgroundControls(o: {
@@ -17,6 +22,7 @@ export function backgroundControls(o: {
   const find = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!;
   const kinds = root.querySelectorAll<HTMLElement>('[data-kind]');
   const blur = find<HTMLInputElement>('[data-blur]');
+  const markPoint = numberPoints(find('[data-blur-points]'), (p) => change({ kind: 'blur', amount: toAmount(p) }), signal);
   const picker = find<HTMLInputElement>('[data-color-picker]');
   const swatches = root.querySelectorAll<HTMLElement>('[data-color]');
   const quality = find<HTMLSelectElement>('[data-quality]');
@@ -24,7 +30,7 @@ export function backgroundControls(o: {
   const problem = find('[data-image-problem]');
   const gallery = find('[data-gallery]');
   // Remembered so switching between kinds does not lose a choice.
-  const last: { amount: number; color: string; imageId?: string } = { amount: 0.5, color: '#2f5d62', imageId: listImages()[0]?.id };
+  const last: { amount: number; color: string; imageId?: string } = { amount: toAmount(5), color: '#2f5d62', imageId: listImages()[0]?.id };
   /** The image tab is open but nothing has been chosen yet. */
   let choosing = false;
   let urls: string[] = [];
@@ -46,8 +52,8 @@ export function backgroundControls(o: {
     for (const k of kinds) k.setAttribute('aria-pressed', String(k.dataset.kind === kind));
     for (const p of root.querySelectorAll<HTMLElement>('[data-panel]'))
       p.hidden = !p.dataset.panel!.split(' ').includes(kind);
-    blur.value = String(last.amount);
-    blur.setAttribute('aria-valuetext', `${Math.round(last.amount * 100)}%`);
+    blur.value = String(toPoint(last.amount));
+    markPoint(toPoint(last.amount));
     picker.value = last.color;
     for (const s of swatches) s.setAttribute('aria-pressed', String(s.dataset.color === last.color));
     quality.value = target.cutout ?? 'detailed';
@@ -108,7 +114,7 @@ export function backgroundControls(o: {
         refresh();
       }
     }, { signal });
-  blur.addEventListener('input', () => change({ kind: 'blur', amount: Number(blur.value) }), { signal });
+  blur.addEventListener('input', () => change({ kind: 'blur', amount: toAmount(Number(blur.value)) }), { signal });
   picker.addEventListener('input', () => change({ kind: 'color', color: picker.value }), { signal });
   for (const s of swatches)
     s.addEventListener('click', () => change({ kind: 'color', color: s.dataset.color! }), { signal });

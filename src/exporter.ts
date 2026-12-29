@@ -1,6 +1,6 @@
 import ExportWorker from './export.worker?worker';
 import type { ExportReply, ExportRequest } from './export.worker';
-import { defaultEdit } from './compose';
+import { editFromSettings } from './settings';
 import { imageFile } from './images';
 import { currentFolder, hasAccess } from './folder';
 import { downloadFile, exportsDir, getTrackFile, readMeta, updateMeta } from './storage';
@@ -19,7 +19,17 @@ export interface ExporterEvents {
   onSettled(id: string, problem: string | null): void;
 }
 
+export type ExportState =
+  | { phase: 'idle' }
+  | { phase: 'waiting' }
+  | { phase: 'saving'; progress: number }
+  | { phase: 'failed'; problem: string };
+
 export class Exporter {
+  /** Called with a recording's id whenever its state changes. */
+  readonly watchers = new Set<(id: string) => void>();
+  /** Why the last try failed, until the next one starts. */
+  private problems = new Map<string, string>();
   private queue: Job[] = [];
   private running = false;
   private paused = false;
@@ -28,10 +38,21 @@ export class Exporter {
   get busy() {
     return this.queue.length > 0;
   }
-  status(id: string): string | null {
+  state(id: string): ExportState {
     const job = this.queue.find((j) => j.id === id);
-    if (!job) return null;
-    return job.worker ? `Saving MP4: ${Math.floor(job.progress * 100)}%` : 'Waiting to save MP4';
+    if (job) return job.worker && !this.paused ? { phase: 'saving', progress: job.progress } : { phase: 'waiting' };
+    const problem = this.problems.get(id);
+    return problem ? { phase: 'failed', problem } : { phase: 'idle' };
+  }
+  /** One line for the recordings list, or null when nothing is happening. */
+  status(id: string): string | null {
+    const s = this.state(id);
+    if (s.phase === 'saving') return `Saving MP4: ${Math.floor(s.progress * 100)}%`;
+    return s.phase === 'waiting' ? 'Waiting to save MP4' : null;
+  }
+  private changed(id: string) {
+    this.events.onProgress(id);
+    for (const w of this.watchers) w(id);
   }
 
   /** Recording comes first: encoding at the same time could make it drop frames. */
@@ -44,8 +65,9 @@ export class Exporter {
   /** Starts over with the latest edit if this recording is already queued. */
   add(id: string) {
     this.cancel(id);
+    this.problems.delete(id);
     this.queue.push({ id, progress: 0, cancelled: false, worker: null });
-    this.events.onProgress(id);
+    this.changed(id);
     void this.pump();
   }
 
@@ -56,6 +78,7 @@ export class Exporter {
     }
     // A running job is replaced at once in the list and cleans up in the background.
     this.queue = this.queue.filter((j) => j.id !== id);
+    this.changed(id);
   }
 
   private send(job: Job, msg: ExportRequest) {
@@ -78,7 +101,9 @@ export class Exporter {
     this.running = false;
     if (!job.cancelled) {
       this.queue = this.queue.filter((j) => j !== job);
+      if (problem) this.problems.set(job.id, problem);
       this.events.onSettled(job.id, problem);
+      this.changed(job.id);
     }
     void this.pump();
   }
@@ -88,7 +113,7 @@ export class Exporter {
     const folder = await currentFolder();
     if (folder && !(await hasAccess(folder, false)))
       throw new Error(`The browser needs your permission to save to “${folder.name}”. Press Save MP4 to allow it.`);
-    const edit = meta.edit ?? defaultEdit();
+    const edit = meta.edit ?? editFromSettings();
     const screen = await getTrackFile(job.id, meta.screen.file);
     const camera = meta.camera ? await getTrackFile(job.id, meta.camera.file) : null;
     const image = edit.background?.kind === 'image' ? await imageFile(edit.background.imageId) : null;
@@ -100,7 +125,7 @@ export class Exporter {
       worker.onmessage = (e: MessageEvent<ExportReply>) => {
         if (e.data.type !== 'progress') return resolve(e.data);
         job.progress = e.data.value;
-        if (!job.cancelled) this.events.onProgress(job.id);
+        if (!job.cancelled) this.changed(job.id);
       };
       worker.onerror = (e) => reject(new Error(e.message || 'The MP4 converter stopped working.'));
       this.send(job, {

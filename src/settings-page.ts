@@ -1,6 +1,6 @@
 import { backgroundControls } from './background-controls';
 import { bubbleControls } from './bubble-controls';
-import { compose, defaultEdit, MP4_AUDIO_BITS, mp4VideoBits, RESOLUTIONS } from './compose';
+import { compose, defaultEdit, MP4_AUDIO_BITS, mp4VideoBits, outputSize, pictureSize, RESOLUTIONS } from './compose';
 import type { Picture, Resolution, View } from './compose';
 import { applyBackground, retryFailed } from './live-cutout';
 import { loadSettings, saveSettings } from './settings';
@@ -60,12 +60,14 @@ function refresh() {
   edit.cutout = settings.cutout;
   const { width, height } = RESOLUTIONS[settings.resolution];
   const mb = ((mp4VideoBits(width, height) + MP4_AUDIO_BITS) * 60) / 8e6;
+  // An estimate: browser zoom shifts devicePixelRatio, and another monitor may be the one shared.
+  const own = outputSize(screen.width * devicePixelRatio, screen.height * devicePixelRatio, settings.resolution);
   document.getElementById('resolution-hint')!.textContent =
     `Up to about ${Math.round(mb)} MB a minute for the MP4. ` +
     (settings.resolution > 1080
       ? 'Higher resolutions take longer to save and may drop frames on slower computers. '
       : '') +
-    'A window smaller than this keeps its own size.';
+    `Sharing this whole screen gives about ${pictureSize(own)}. A smaller window or tab keeps its own size.`;
 }
 const changed = () => {
   saveSettings(settings);

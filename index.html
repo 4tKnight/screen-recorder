@@ -12,6 +12,10 @@
         ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     </script>
     <link rel="stylesheet" href="/src/style.css" />
+    <script>
+      // Only Google Chrome itself: Edge, Opera and Brave are built on it but name themselves.
+      if (navigator.userAgentData?.brands.some((b) => b.brand === 'Google Chrome')) document.documentElement.classList.add('chrome');
+    </script>
   </head>
   <body data-state="setup" data-page="record">
     <header class="top">
@@ -28,6 +32,7 @@
       </div>
     </header>
     <main>
+      <p class="browser-note">This platform works best in <strong>Google Chrome</strong>, which is the recommended browser. Recordings made in other browsers may have quality problems.</p>
       <p id="notice" class="notice" role="alert" hidden></p>
 
       <section class="studio" aria-label="Recorder">
@@ -94,9 +99,12 @@
               <div class="row">
                 <button type="button" data-shape="circle">Circle</button>
                 <button type="button" data-shape="square">Square</button>
-                <button type="button" data-shape="wide">Wide</button>
+                <button type="button" data-shape="portrait">Portrait</button>
               </div>
-              <label>Size <input data-size type="range" min="0.12" max="0.6" step="0.01" /></label>
+              <div>
+                <label>Size <input data-size type="range" min="1" max="10" step="1" /></label>
+                <div data-size-points class="points" aria-hidden="true"></div>
+              </div>
               <p class="hint">Drag it in the preview, or pick a corner:</p>
               <div class="row">
                 <button type="button" data-corner="0,0" aria-label="Top left">↖</button>
@@ -131,7 +139,15 @@
         <h2 id="player-title"></h2>
         <button id="player-close" type="button">Close</button>
       </header>
-      <p id="player-loading">Opening…</p>
+      <div id="progress" class="progress">
+        <div>
+          <strong id="progress-title" role="status"></strong>
+          <span id="progress-percent"></span>
+        </div>
+        <progress id="progress-bar" max="1" aria-labelledby="progress-title"></progress>
+        <p id="progress-detail" class="hint"></p>
+      </div>
+      <div id="player-loading" class="loading" aria-hidden="true"><span class="spinner"></span></div>
       <div id="editor" class="editor" hidden>
         <div>
           <canvas id="canvas" role="img" aria-label="Video preview"></canvas>
@@ -144,6 +160,7 @@
           <div class="row">
             <button id="play" type="button">Play</button>
             <span id="time"></span>
+            <span id="picture-size" class="hint" title="Size of the MP4 picture"></span>
             <button id="save-mp4" type="button" class="primary">Save MP4</button>
           </div>
         </div>
@@ -164,9 +181,12 @@
             <div class="row">
               <button type="button" data-shape="circle">Circle</button>
               <button type="button" data-shape="square">Square</button>
-              <button type="button" data-shape="wide">Wide</button>
+              <button type="button" data-shape="portrait">Portrait</button>
             </div>
-            <label>Size <input data-size type="range" min="0.12" max="0.6" step="0.01" /></label>
+            <div>
+              <label>Size <input data-size type="range" min="1" max="10" step="1" /></label>
+              <div data-size-points class="points" aria-hidden="true"></div>
+            </div>
             <p class="hint">Drag it in the preview, or pick a corner:</p>
             <div class="row">
               <button type="button" data-corner="0,0" aria-label="Top left">↖</button>
@@ -205,7 +225,10 @@
           <button type="button" data-kind="color">Color</button>
           <button type="button" data-kind="image">Image</button>
         </div>
-        <label data-panel="blur">Blur strength <input data-blur type="range" min="0" max="1" step="0.05" /></label>
+        <div data-panel="blur">
+          <label>Blur strength <input data-blur type="range" min="1" max="10" step="1" /></label>
+          <div data-blur-points class="points" aria-hidden="true"></div>
+        </div>
         <div data-panel="color" class="row swatches">
           <button type="button" data-color="#ffffff" style="--c: #ffffff" aria-label="White"></button>
           <button type="button" data-color="#d9dedd" style="--c: #d9dedd" aria-label="Light gray"></button>

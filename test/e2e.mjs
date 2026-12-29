@@ -25,6 +25,13 @@ const hooks = () => {
   window.showDirectoryPicker = async () =>
     (await navigator.storage.getDirectory()).getDirectoryHandle('My lessons', { create: true });
   window.videos = [];
+  // Every stage the preview's status bar goes through, in order.
+  window.stages = [];
+  document.addEventListener('DOMContentLoaded', () => {
+    const bar = document.getElementById('progress');
+    new MutationObserver(() => window.stages.push(`${bar.dataset.state}:${document.getElementById('editor').hidden ? 'closed' : 'open'}`))
+      .observe(bar, { attributes: true, attributeFilter: ['data-state'] });
+  });
   const create = document.createElement.bind(document);
   document.createElement = (tag, o) => {
     const el = create(tag, o);
@@ -219,6 +226,7 @@ const scenarios = {
 
   // Kill Chrome mid-recording: what was recorded must still be there and playable.
   async crash({ page, profile, relaunch }) {
+    await page.evaluate(() => localStorage.setItem('settings', JSON.stringify({ bubble: { shape: 'portrait' } })));
     await start(page, 'Crash');
     await sleep(8000);
     execFileSync('pkill', ['-9', '-f', profile]); // only this test's temporary Chrome
@@ -233,6 +241,12 @@ const scenarios = {
     await useFolder(page);
     await page.click('#list button:text-is("Save MP4")');
     await saved(page, 'Crash.mp4');
+    const shape = await page.evaluate(async () => {
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('recordings');
+      for await (const dir of root.values())
+        return JSON.parse(await (await (await dir.getFileHandle('meta.json')).getFile()).text()).saved.edit.bubble.shape;
+    });
+    assert.equal(shape, 'portrait', 'a recovered recording uses the look from Settings');
     const m = probe(await fetchMp4(page, 'Crash.mp4', 'crash.mp4'));
     near(m.video.last, f.video.last, 0.3, 'recovered MP4 length');
     return { keptSeconds: f.video.last, mp4: m.video.last };
@@ -296,7 +310,7 @@ scenarios.edit = async ({ page }) => {
   const source = await save(page, 'Screen', 'edit-source.webm');
   await page.waitForSelector('#editor');
 
-  // First 3s camera only, then both, trimmed to 1s..8s, wide bubble top left.
+  // First 3s camera only, then both, trimmed to 1s..8s, square bubble top left.
   const to = (t) => page.evaluate(async (t) => {
     const v = window.videos.at(-2);
     v.currentTime = t;
@@ -310,7 +324,7 @@ scenarios.edit = async ({ page }) => {
   await page.click('#trim-start');
   await to(8);
   await page.click('#trim-end');
-  await page.click('#editor [data-shape=wide]');
+  await page.click('#editor [data-shape=square]');
   await page.click('#editor [data-corner="0,0"]');
   // Drag the bubble right by a quarter of the picture.
   const box = await page.locator('#canvas').boundingBox();
@@ -321,8 +335,24 @@ scenarios.edit = async ({ page }) => {
   await page.mouse.up();
   await page.screenshot({ path: join(out, 'editor.png') });
   const previews = [[2, await previewAt(page, 2.02, 'preview-2.png')], [5, await previewAt(page, 5.02, 'preview-5.png')]];
+  // By now the automatic MP4 is done, and lacks these edits.
+  await page.waitForSelector('#progress[data-state=unsaved]:has-text("Your changes are not in the MP4 yet")', { timeout: 40000 });
+  assert.match((await page.evaluate(() => window.stages)).join(), /^loading:closed,saving:open,(saved:open,)?unsaved:open$/);
+  await page.evaluate(() => { window.stages.length = 0; });
   await page.click('#save-mp4');
-  await page.waitForSelector('.status:has-text("Saving MP4")'); // not the first export's status
+  await page.waitForSelector('#progress[data-state=saving]');
+  assert.ok(await page.locator('#save-mp4').isDisabled(), 'nothing new to save');
+  await page.waitForFunction(() => /^[1-9]\d?%$/.test(document.getElementById('progress-percent').textContent));
+  assert.ok(await page.evaluate(() => document.getElementById('progress-bar').value > 0));
+  await page.screenshot({ path: join(out, 'progress-saving.png') });
+  // A change made while saving can be saved straight away, then put back.
+  await page.click('#editor [data-shape=portrait]');
+  await page.waitForFunction(() => !document.getElementById('save-mp4').disabled);
+  await page.click('#editor [data-shape=square]');
+  await page.waitForSelector('#progress[data-state=saved]:has-text("Edited.mp4 is in My lessons")', { timeout: 40000 });
+  await page.screenshot({ path: join(out, 'progress-saved.png') });
+  assert.ok(await page.locator('#save-mp4').isEnabled());
+  await page.click('#player-close');
   await saved(page, 'Edited.mp4');
   assert.deepEqual(Object.keys(await files(page)), ['Edited.mp4'], 'the untouched first export is replaced');
 
@@ -394,24 +424,31 @@ scenarios.theme = async ({ page }) => {
 
 // Settings survive a reload, shape new recordings, and are not changed by editing one.
 scenarios.settings = async ({ page }) => {
+  assert.ok(await page.locator('.browser-note').isHidden(), 'no browser advice in Chrome itself');
   const captured = () => page.evaluate(() => window.asked.video);
   await useFolder(page);
   await page.click('nav a[href="#settings"]');
   await page.waitForSelector('.studio', { state: 'hidden' });
   await page.selectOption('#resolution', '720');
-  await page.click('#settings [data-shape=wide]');
+  assert.match(await page.textContent('#resolution-hint'), /whole screen gives about \d+ × \d+\./);
+  assert.equal(await page.locator('[data-shape=wide]').count(), 0);
+  await page.click('#settings [data-shape=portrait]');
   await page.click('#settings [data-corner="0,0"]');
   const box = await page.locator('#settings-canvas').boundingBox();
   await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.15);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4, { steps: 4 });
   await page.mouse.up();
-  await page.locator('#settings [data-size]').fill('0.4');
+  assert.equal(await page.textContent('#settings [data-size-points] .on'), '4', 'the default size is a point');
+  await page.locator('#settings [data-size]').fill('9');
+  assert.equal(await page.textContent('#settings [data-size-points] .on'), '9');
+  await page.click('#settings [data-size-points] button:text-is("6")');
+  assert.equal(await page.inputValue('#settings [data-size]'), '6');
   await page.screenshot({ path: join(out, 'settings.png') });
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('settings')));
   const before = await stored();
   assert.equal(before.resolution, 720);
-  assert.equal(before.bubble.size, 0.4);
+  assert.equal(before.bubble.size, 0.387);
   assert.ok(before.bubble.x > 0.2 && before.bubble.y > 0.2, 'dragging moved it');
 
   await page.reload();
@@ -431,6 +468,7 @@ scenarios.settings = async ({ page }) => {
   await sleep(3000);
   await stop(page);
   assert.deepEqual([(await captured()).width.max, (await captured()).height.max], [1280, 720]);
+  const shown = await page.textContent('#picture-size');
   const preview = await previewAt(page, 2.02, 'settings-preview.png');
   await page.click('#editor [data-corner="1,1"]');
   await page.click('#player-close');
@@ -439,6 +477,8 @@ scenarios.settings = async ({ page }) => {
   const path = await fetchMp4(page, 'Small.mp4', 'small.mp4');
   const v = probe(path).streams.find((s) => s.codec_type === 'video');
   assert.ok(v.width <= 1280 && v.height <= 720, `${v.width}x${v.height}`);
+  assert.equal(shown, `${v.width} × ${v.height}`, 'the preview names the real size');
+  await page.waitForSelector(`#list li:has-text("Small"):has-text("${shown}")`);
   const d = difference(preview, still(path, 2.02));
   assert.ok(d < 8, `automatic MP4 uses the chosen layout: ${d}`);
   await page.evaluate(() => (location.hash = '#settings'));
@@ -456,10 +496,15 @@ scenarios.settings = async ({ page }) => {
     navigator.mediaDevices.getDisplayMedia = async () => c.captureStream(30);
   });
   await start(page, 'Large');
+  await page.waitForSelector('#sources:has-text("Screen at 3840 × 2160")');
+  await page.screenshot({ path: join(out, 'live-size.png') });
   await sleep(2000);
   await stop(page);
+  await page.waitForSelector('#picture-size:text-is("3840 × 2160")');
+  await page.screenshot({ path: join(out, 'preview-size.png') });
   await page.click('#player-close');
   await saved(page, 'Large.mp4');
+  await page.screenshot({ path: join(out, 'list-size.png'), fullPage: true });
   const big = probe(await fetchMp4(page, 'Large.mp4', 'large.mp4')).streams.find((s) => s.codec_type === 'video');
   assert.deepEqual([big.width, big.height], [3840, 2160]);
   return { small: [v.width, v.height], layoutDifference: d, large: [big.width, big.height] };
@@ -548,20 +593,47 @@ scenarios.background = async ({ ctx, page }) => {
   await page.click('#editor [data-kind=blur]');
   await page.selectOption('#editor [data-quality]', 'fast');
   await page.waitForFunction(() => !document.querySelector('#editor [data-background-status]').textContent);
-  await page.locator('#editor [data-blur]').fill('0');
+  await page.locator('#editor [data-blur]').fill('1');
   await sleep(700);
   const light = await detail();
   await page.screenshot({ path: join(out, 'bg-blur.png') });
-  await page.locator('#editor [data-blur]').fill('1');
+  await page.click('#editor [data-blur-points] button:text-is("10")');
+  assert.equal(await page.inputValue('#editor [data-blur]'), '10');
   await sleep(700);
   const strong = await detail();
   assert.ok(sharp > light && light > strong, `detail ${sharp} ${light} ${strong}`);
+
+  // Each number sits under its stop on the slider.
+  for (const n of [1, 5, 10]) {
+    await page.click(`#editor [data-blur-points] button:text-is("${n}")`);
+    const off = await page.evaluate((n) => {
+      const r = document.querySelector('#editor [data-blur]').getBoundingClientRect();
+      const b = document.querySelectorAll('#editor [data-blur-points] button')[n - 1].getBoundingClientRect();
+      return b.x + b.width / 2 - (r.x + 8 + ((n - 1) / 9) * (r.width - 16));
+    }, n);
+    near(off, 0, 1, `number ${n} lines up`);
+  }
+  await page.locator('#editor [data-background-slot]').screenshot({ path: join(out, 'blur-points.png') });
+
+  // A saved wide bubble becomes a square one, as wide is no longer offered.
+  const kept = await page.evaluate(() => localStorage.getItem('settings'));
+  await page.evaluate((k) => {
+    const s = JSON.parse(k);
+    s.bubble.shape = 'wide';
+    localStorage.setItem('settings', JSON.stringify(s));
+  }, kept);
+  const other = await ctx.newPage();
+  await other.goto(url + '#settings');
+  await other.waitForSelector('#settings [data-shape=square][aria-pressed=true]');
+  await other.close();
+  await page.evaluate((k) => localStorage.setItem('settings', k), kept);
 
   // If the model cannot load, no MP4 is made and the last good one is kept.
   const before = await files(page);
   await ctx.route('**/mediapipe/*.tflite', (r) => r.abort());
   await page.click('#save-mp4');
-  await page.waitForSelector('#notice:has-text("background effect could not be loaded")', { timeout: 30000 });
+  await page.waitForSelector('#progress[data-state=failed]:has-text("background effect could not be loaded")', { timeout: 30000 });
+  await page.screenshot({ path: join(out, 'progress-failed.png') });
   assert.deepEqual(await files(page), before);
   page.errors = page.errors.filter((e) => !/ERR_FAILED|INFO:|Graph/.test(e));
   return { same, detail: [sharp, light, strong] };

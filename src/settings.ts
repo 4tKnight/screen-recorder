@@ -22,11 +22,13 @@ const parse = (key: string) => {
 export function loadSettings(): Settings {
   const base = defaultEdit().bubble;
   const saved = parse(KEY) as Partial<Settings> | null;
+  // 'bubble' is where the look was remembered before there was a settings page.
+  const bubble: Bubble = { ...base, ...(saved?.bubble ?? parse('bubble')) };
+  if (bubble.shape === 'wide') bubble.shape = 'square'; // No longer offered.
   return {
     resolution: saved?.resolution ?? 1080,
     view: saved?.view ?? 'both',
-    // 'bubble' is where the look was remembered before there was a settings page.
-    bubble: { ...base, ...(saved?.bubble ?? parse('bubble')) },
+    bubble,
     background: saved?.background ?? { kind: 'none' },
     cutout: saved?.cutout ?? 'detailed',
   };

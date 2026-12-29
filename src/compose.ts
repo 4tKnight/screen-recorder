@@ -2,7 +2,8 @@
 // and the MP4 export both draw through compose(), so they always match.
 
 export type View = 'both' | 'camera' | 'screen';
-export type Shape = 'circle' | 'square' | 'wide';
+/** 'wide' is no longer offered, but recordings that already use it keep it. */
+export type Shape = 'circle' | 'square' | 'portrait' | 'wide';
 
 export interface Bubble {
   /** 0..1 across the free room, so 1 stays in the corner at any size. */
@@ -89,9 +90,13 @@ export function outputSize(width: number, height: number, resolution: Resolution
   return { width: even(width), height: even(height) };
 }
 
+/** For people to read, such as "1726 × 1080". Null when it is not known. */
+export const pictureSize = (p?: { width?: number; height?: number }) =>
+  p?.width && p.height ? `${p.width} × ${p.height}` : null;
+
 export function bubbleRect(b: Bubble, W: number, H: number) {
   const margin = Math.min(W, H) * 0.03;
-  const ratio = b.shape === 'wide' ? 16 / 9 : 1;
+  const ratio = b.shape === 'wide' ? 16 / 9 : b.shape === 'portrait' ? 3 / 4 : 1;
   const h = Math.min(b.size * H, (W - 2 * margin) / ratio);
   const w = h * ratio;
   const roomX = W - 2 * margin - w;

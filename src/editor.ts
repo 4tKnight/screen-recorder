@@ -1,11 +1,12 @@
 import { backgroundControls } from './background-controls';
 import { bubbleControls } from './bubble-controls';
-import { compose, outputSize, setView, tidyScenes, viewAt } from './compose';
+import { compose, outputSize, pictureSize, setView, tidyScenes, viewAt } from './compose';
 import type { Edit, Picture, View } from './compose';
+import type { Exporter } from './exporter';
 import { applyBackground, retryFailed } from './live-cutout';
 import { openPlayer } from './player';
 import { editFromSettings } from './settings';
-import { downloadFile, getTrackFile, updateMeta } from './storage';
+import { downloadFile, getTrackFile, readMeta, updateMeta } from './storage';
 import type { RecordingMeta } from './storage';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,11 +26,12 @@ const picture = (v: HTMLVideoElement): Picture => ({
 
 let closeCurrent: (() => Promise<void>) | null = null;
 
-/** Opens the editor. `onSave` runs after the edit is stored and an MP4 is wanted. */
-export async function openEditor(meta: RecordingMeta, onSave: () => void, onClosed: () => void) {
+/** Opens the preview. `onSave` runs after the edit is stored and an MP4 is wanted. */
+export async function openEditor(meta: RecordingMeta, exporter: Exporter, onSave: () => Promise<void>, onClosed: () => void) {
   await closeCurrent?.();
   const edit: Edit = structuredClone(meta.edit ?? editFromSettings());
-  let stored = JSON.stringify(edit);
+  // Empty when never stored, as after a crash, so that saving stores what is on show.
+  let stored = meta.edit ? JSON.stringify(edit) : '';
   const screen = document.createElement('video');
   const camera = document.createElement('video');
   screen.playsInline = camera.playsInline = true;
@@ -58,7 +60,61 @@ export async function openEditor(meta: RecordingMeta, onSave: () => void, onClos
     })());
   closeCurrent = close;
 
+  // ----- What is going on, from opening to a finished MP4 -----
+  let ready = false;
+  let preparing = false;
+  let submitting = false;
+  let saved = meta.saved;
+  const saveButton = $<HTMLButtonElement>('save-mp4');
+  const showProgress = () => {
+    const s = exporter.state(meta.id);
+    const now = JSON.stringify(edit);
+    const busy = s.phase === 'waiting' || s.phase === 'saving';
+    const place = saved ? `${saved.name} is in ${saved.folder ?? 'Downloads'}.` : '';
+    const play = preparing ? 'The camera background is still loading.' : 'You can play it now.';
+    let look: { state: string; title: string; detail: string; value?: number | null };
+    if (!ready) {
+      look = { state: 'loading', title: 'Getting your recording ready…', detail: 'You can play it in a moment.', value: null };
+    } else if (busy || submitting) {
+      const value = s.phase === 'saving' && s.progress > 0 ? s.progress : null;
+      // While saving, `stored` is the version being saved.
+      const detail = now !== stored
+        ? 'Your new changes are not in this MP4. Press Save MP4 to start again with them.'
+        : `${play} Keep this tab open until the MP4 is saved.`;
+      look = { state: 'saving', title: 'Saving your MP4…', detail, value };
+    } else if (s.phase === 'failed') look = { state: 'failed', title: 'The MP4 was not saved', detail: s.problem };
+    else if (!saved) look = { state: 'unsaved', title: 'Not saved as an MP4 yet', detail: `${play} Press Save MP4 when you are happy with it.` };
+    else if (now !== JSON.stringify(saved.edit))
+      look = { state: 'unsaved', title: 'Your changes are not in the MP4 yet', detail: `${place} Press Save MP4 to include them.` };
+    else look = { state: 'saved', title: 'MP4 saved', detail: `${place} ${play}` };
+
+    const set = (id: string, text: string) => {
+      if ($(id).textContent !== text) $(id).textContent = text; // Avoids repeat announcements.
+    };
+    if ($('progress').dataset.state !== look.state) $('progress').dataset.state = look.state;
+    set('progress-title', look.title);
+    set('progress-detail', look.detail);
+    set('progress-percent', look.value ? `${Math.floor(look.value * 100)}%` : '');
+    const bar = $<HTMLProgressElement>('progress-bar');
+    bar.hidden = look.value === undefined;
+    if (look.value) bar.value = look.value;
+    else bar.removeAttribute('value'); // Moving, with no known end.
+    saveButton.disabled = submitting || (busy && now === stored);
+    saveButton.textContent = saveButton.disabled ? 'Saving…' : 'Save MP4';
+  };
+  const watch = (id: string) => {
+    if (id !== meta.id) return;
+    if (exporter.state(id).phase !== 'idle') return showProgress();
+    void readMeta(id).then((m) => {
+      saved = m.saved;
+      if (!abort.signal.aborted) showProgress();
+    }, () => {});
+  };
+  exporter.watchers.add(watch);
+  abort.signal.addEventListener('abort', () => exporter.watchers.delete(watch));
+
   $('player-title').textContent = meta.title;
+  showProgress();
   $('editor').hidden = true;
   $('player-loading').hidden = false;
   dialog.showModal();
@@ -77,10 +133,13 @@ export async function openEditor(meta: RecordingMeta, onSave: () => void, onClos
   const duration = screen.duration;
   const end = () => Math.min(edit.trimEnd ?? duration, duration);
   const { width, height } = outputSize(screen.videoWidth, screen.videoHeight, meta.resolution);
+  $('picture-size').textContent = pictureSize({ width, height });
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d', { alpha: false })!;
   seek.max = String(duration);
+  ready = true;
+  watch(meta.id); // It may have finished while this was opening.
   $('player-loading').hidden = true;
   $('editor').hidden = false;
   for (const el of dialog.querySelectorAll<HTMLElement>('[data-needs-camera]')) el.hidden = !hasCamera;
@@ -143,6 +202,8 @@ export async function openEditor(meta: RecordingMeta, onSave: () => void, onClos
     let note = '';
     if (showCamera) ({ camera: cam, status: note } = applyBackground(edit, t, width, height, picture(camera), camera.currentTime));
     if (status.textContent !== note) status.textContent = note;
+    preparing = note.startsWith('Preparing');
+    showProgress();
     compose(ctx, width, height, edit, t, picture(screen), cam);
     if (document.activeElement !== seek || !screen.paused) seek.value = String(t);
     seek.setAttribute('aria-valuetext', time(t));
@@ -193,9 +254,16 @@ export async function openEditor(meta: RecordingMeta, onSave: () => void, onClos
   });
 
   // ----- Saving -----
-  on($('save-mp4'), 'click', async () => {
-    await close();
-    onSave();
+  on(saveButton, 'click', async () => {
+    submitting = true;
+    showProgress();
+    try {
+      await persist();
+      await onSave();
+    } finally {
+      submitting = false;
+      if (!abort.signal.aborted) showProgress();
+    }
   });
   for (const which of ['screen', 'camera'] as const)
     on($(`original-${which}`), 'click', async () => {

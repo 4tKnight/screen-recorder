@@ -1,4 +1,5 @@
 import { explainError, meterMic, openTrack } from './devices';
+import { outputSize, pictureSize } from './compose';
 import { openEditor } from './editor';
 import { Exporter } from './exporter';
 import { canPickFolder, currentFolder, hasAccess, pickFolder } from './folder';
@@ -193,8 +194,10 @@ $('setup').addEventListener('submit', async (e) => {
     await next.start();
     if (getState() !== 'countdown') return; // Sharing ended while starting up.
     setState('recording');
+    const shared = screen.getVideoTracks()[0].getSettings();
+    const picture = shared.width && shared.height ? outputSize(shared.width, shared.height, resolution) : null;
     $('sources').textContent = [
-      'Screen',
+      picture ? `Screen at ${pictureSize(picture)}` : 'Screen',
       tracks.camera ? 'camera' : 'no camera',
       tracks.mic ? 'microphone' : 'no microphone',
       ...(hasSystemAudio ? ['computer sound'] : []),
@@ -298,7 +301,7 @@ async function saveMp4(id: string) {
 }
 
 const edited = (meta: RecordingMeta) =>
-  openEditor(meta, () => void saveMp4(meta.id), () => void showLibrary())
+  openEditor(meta, exporter, () => saveMp4(meta.id), () => void showLibrary())
     .catch((err) => notice(err instanceof Error ? err.message : String(err)));
 
 function savedText(meta: RecordingMeta) {
@@ -318,7 +321,7 @@ function row({ meta, bytes, interrupted }: RecordingEntry) {
   const details = document.createElement('span');
   details.className = 'hint';
   const when = new Date(meta.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  details.textContent = [when, meta.durationMs === null ? null : clock(meta.durationMs), size(bytes)]
+  details.textContent = [when, meta.durationMs === null ? null : clock(meta.durationMs), pictureSize(meta.saved), size(bytes)]
     .filter(Boolean).join(', ');
   const working = exporter.status(meta.id);
   const status = document.createElement('p');

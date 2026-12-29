@@ -1,5 +1,15 @@
 import { bubbleRect } from './compose';
 import type { Bubble, Shape } from './compose';
+import { numberPoints, POINTS } from './points';
+
+/** Size is chosen as 1 to 10 and stored as a share of the picture's height. */
+const SMALLEST = 0.12;
+const LARGEST = 0.6;
+const toSize = (point: number) =>
+  Number((SMALLEST + ((point - 1) / (POINTS - 1)) * (LARGEST - SMALLEST)).toFixed(3));
+/** The nearest point, for sizes chosen before there were points. */
+const toPoint = (size: number) =>
+  Math.min(POINTS, Math.max(1, Math.round(((size - SMALLEST) / (LARGEST - SMALLEST)) * (POINTS - 1)) + 1));
 
 /**
  * Shape, size, corner and drag controls for the camera bubble. The editor and the
@@ -17,9 +27,10 @@ export function bubbleControls(o: {
   const { root, canvas, bubble, signal } = o;
   const size = root.querySelector<HTMLInputElement>('[data-size]')!;
   const shapes = root.querySelectorAll<HTMLElement>('[data-shape]');
+  const markPoint = numberPoints(root.querySelector('[data-size-points]')!, (p) => change({ size: toSize(p) }), signal);
   const refresh = () => {
-    size.value = String(bubble.size);
-    size.setAttribute('aria-valuetext', `${Math.round(bubble.size * 100)}% of the height`);
+    size.value = String(toPoint(bubble.size));
+    markPoint(toPoint(bubble.size));
     for (const b of shapes) b.setAttribute('aria-pressed', String(b.dataset.shape === bubble.shape));
   };
   const change = (patch: Partial<Bubble>) => {
@@ -35,7 +46,7 @@ export function bubbleControls(o: {
       const [x, y] = b.dataset.corner!.split(',').map(Number);
       change({ x, y });
     }, { signal });
-  size.addEventListener('input', () => change({ size: Number(size.value) }), { signal });
+  size.addEventListener('input', () => change({ size: toSize(Number(size.value)) }), { signal });
 
   let grab: { dx: number; dy: number } | null = null;
   const point = (e: PointerEvent) => {

@@ -4,7 +4,10 @@ Records your screen, webcam and microphone in the browser and saves an MP4 to a 
 Everything stays on this computer.
 
     npm install      # first time only
-    npm run dev      # then open http://localhost:5173 in Chrome or Edge
+    npm run dev      # then open http://localhost:5173 in Google Chrome
+
+Use Google Chrome. Safari has two known problems: it squeezes the webcam when no background effect is on,
+and it sometimes captures the screen at 640x400.
 
 Always use that same address and browser: recordings and settings belong to them.
 
@@ -25,5 +28,6 @@ Always use that same address and browser: recordings and settings belong to them
 - `cutout.ts` separates you from your room for background effects, with Google's MediaPipe. The engine
   and models are in `public/mediapipe` (Apache 2.0), so nothing is fetched from elsewhere. Effects are
   added when the MP4 is made: the original camera file always shows the real room.
-- `exporter.ts` queues exports and pauses them while recording.
+- `exporter.ts` queues exports and pauses them while recording. The preview and the list both show its
+  progress.
 - `style.css` holds the look, which follows the Deebug Institute site. `DESIGN.md` explains it.
